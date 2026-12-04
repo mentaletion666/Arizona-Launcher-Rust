@@ -1,0 +1,23 @@
+[package]
+name = "arizona-custom-launcher"
+version = "2.0.0"
+edition = "2021"
+authors = ["AI & User"]
+description = "Custom modular Rust launcher for Arizona RP (Native Window + System Tray)"
+
+[dependencies]
+tiny_http = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+wry = "0.47"
+tao = "0.30"
+tray-icon = "0.19"
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Storage_EnhancedStorage",
+] }

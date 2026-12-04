@@ -1,0 +1,398 @@
+/* ВЫДВИЖНАЯ ПАНЕЛЬ НАСТРОЕК (Справа, как в Arizona Games Launcher) */
+.drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(2px);
+    z-index: 800;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+}
+
+.drawer-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.preferences-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 390px;
+    max-width: 95vw;
+    height: 100vh;
+    background: #1C1E26;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: -12px 0 40px rgba(0, 0, 0, 0.65);
+    z-index: 850;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(100%);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.preferences-drawer.open {
+    transform: translateX(0);
+}
+
+.pref-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px 14px 20px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    flex-shrink: 0;
+}
+
+.pref-header-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.pref-header-icon {
+    font-size: 16px;
+}
+
+.pref-header-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+}
+
+.pref-close-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05);
+    color: #cbd5e1;
+    font-size: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: 0.14s;
+}
+
+.pref-close-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+}
+
+.pref-main {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 16px 20px 24px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* ОБЩИЕ СТИЛИ ПАНЕЛИ НАСТРОЕК (В DRAWER И ВО ВКЛАДКЕ НАСТРОЙКИ) */
+.pref-section-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #8b929e;
+    margin-bottom: 6px;
+}
+
+.pref-actions-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.pref-action-btn {
+    width: 100%;
+    height: 38px;
+    border: none;
+    border-radius: 7px;
+    background: var(--green);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: background-color 0.15s, transform 0.1s;
+}
+
+.pref-action-btn:hover {
+    background: #75be5c;
+}
+
+.pref-action-btn:active {
+    transform: scale(0.99);
+}
+
+.pref-action-btn.pref-btn-secondary {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--border);
+    color: #e2e8f0;
+    font-weight: 600;
+}
+
+.pref-action-btn.pref-btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.13);
+    color: #fff;
+}
+
+.pref-action-btn.pref-btn-danger {
+    background: rgba(239, 68, 68, 0.16);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+}
+
+.pref-action-btn.pref-btn-danger:hover {
+    background: rgba(239, 68, 68, 0.28);
+    color: #fff;
+}
+
+.pref-btn-row {
+    display: flex;
+    gap: 8px;
+}
+
+.pref-btn-row .pref-action-btn {
+    flex: 1;
+}
+
+/* ПОЛЯ ВВОДА И ПУТЬ К ИГРЕ */
+.pref-field-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.pref-input-group {
+    display: flex;
+    gap: 6px;
+}
+
+.pref-input {
+    flex: 1;
+    min-width: 0;
+    background: #12141a;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 7px;
+    padding: 8px 10px;
+    color: #fff;
+    font-size: 12px;
+    outline: none;
+    user-select: text;
+}
+
+.pref-input:focus {
+    border-color: var(--green);
+}
+
+.pref-small-btn {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 7px;
+    color: #e2e8f0;
+    padding: 0 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: 0.14s;
+}
+
+.pref-small-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+}
+
+/* ОПЕРАТИВНАЯ ПАМЯТЬ (МАКС 4096 МБ / 4 ГБ) */
+.pref-ram-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+}
+
+.pref-ram-pill {
+    padding: 8px 4px;
+    background: #12141a;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 7px;
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    cursor: pointer;
+    transition: 0.14s;
+}
+
+.pref-ram-pill:hover {
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.pref-ram-pill.active {
+    background: var(--green);
+    border-color: var(--green);
+    color: #fff;
+}
+
+/* СПИСОК ПАРАМЕТРОВ КАК НА СКРИНШОТЕ ОРИГИНАЛА (переключатель СЛЕВА, название ПО ЦЕНТРУ, (?) СПРАВА) */
+.pref-params-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.pref-param-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 24px;
+}
+
+.pref-switch {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 18px;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.pref-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+
+.pref-slider {
+    position: absolute;
+    inset: 0;
+    background-color: #6f747d;
+    border-radius: 999px;
+    transition: background-color 0.16s ease;
+}
+
+.pref-slider::before {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    left: 2px;
+    top: 2px;
+    border-radius: 50%;
+    background-color: #ffffff;
+    transition: transform 0.16s ease;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.pref-switch input:checked + .pref-slider {
+    background-color: #67b04f;
+}
+
+.pref-switch input:checked + .pref-slider::before {
+    transform: translateX(16px);
+}
+
+.pref-param-label {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 500;
+    color: #eef0f4;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.pref-help-btn {
+    position: relative;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #6f747d;
+    color: #1C1E26;
+    font-size: 11px;
+    font-weight: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: help;
+    flex-shrink: 0;
+    transition: background-color 0.14s, color 0.14s;
+}
+
+.pref-help-btn:hover {
+    background: #8b929e;
+    color: #0f1116;
+}
+
+.help-tooltip {
+    display: none;
+    position: absolute;
+    right: 26px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 245px;
+    padding: 9px 11px;
+    background: #0d0f14;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px;
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: pre-line;
+    text-align: left;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.78);
+    z-index: 1200;
+    pointer-events: none;
+}
+
+.pref-help-btn:hover .help-tooltip {
+    display: block;
+}
+
+.pref-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.07);
+    margin: 2px 0;
+}
+
+/* ПОЛНАЯ ВКЛАДКА НАСТРОЕК (#tab-settings) */
+.settings-tab-wrap {
+    flex: 1;
+    overflow-y: auto;
+    padding-right: 6px;
+}
+
+.settings-tab-columns {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 16px;
+    align-items: start;
+}
+
+.settings-col-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    backdrop-filter: blur(8px);
+}
+
+.settings-col-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: 0.4px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}

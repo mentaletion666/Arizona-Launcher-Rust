@@ -1,0 +1,21 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Compiled binaries & libraries
+*.exe
+*.dll
+*.pdb
+
+# WebView2 runtime cache & user data
+*.WebView2/
+
+# Local user configuration & cache (may contain nicknames, paths, passwords)
+launcher_config.json
+servers_cache.json
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

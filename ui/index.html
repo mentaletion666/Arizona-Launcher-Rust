@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arizona Games Launcher</title>
+    <link rel="icon" href="/assets/favicon.ico" />
+    <link rel="stylesheet" href="/styles/main.css" />
+    <link rel="stylesheet" href="/styles/servers.css" />
+    <link rel="stylesheet" href="/styles/mods.css" />
+    <link rel="stylesheet" href="/styles/settings.css" />
+</head>
+<body>
+    <div class="arz-window">
+        <!-- Фоновый персонаж из оригинального лаунчера -->
+        <div class="arz-character-bg"></div>
+
+        <!-- КАСТОМНЫЙ TITLEBAR ОРИГИНАЛЬНОГО ЛАУНЧЕРА -->
+        <header class="arz-titlebar" id="titlebarDragArea">
+            <div class="titlebar-left">
+                <div class="arz-logo-pill" title="Arizona Games Launcher">
+                    <img src="/api/theme/logo" id="headerLogoImg" alt="AZ" onerror="this.src='/assets/favicon.ico'" />
+                </div>
+
+                <nav class="arz-top-nav">
+                    <button class="top-nav-item active" data-tab="home">Главная</button>
+                    <button class="top-nav-item" data-tab="servers">Сервера <span class="nav-pill" id="srvCountPill">33</span></button>
+                    <button class="top-nav-item" data-tab="mods">Моды <span class="nav-pill" id="modsCountBadge">0</span></button>
+                    <button class="top-nav-item" data-tab="settings">Настройки</button>
+                </nav>
+            </div>
+
+            <div class="titlebar-right">
+                <div class="nick-input-wrap" title="Ваш игровой никнейм">
+                    <svg class="nick-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+                    </svg>
+                    <input type="text" id="nicknameInput" placeholder="Введите ник" maxlength="32" />
+                </div>
+
+                <button class="icon-clean-btn" id="openSettingsDrawerBtn" title="Настройки запуска и оформления">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                        <path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+                    </svg>
+                </button>
+                <button class="icon-clean-btn" id="openGameFolderBtn" title="Открыть папку с игрой">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                    </svg>
+                </button>
+
+                <div class="win-controls">
+                    <button class="win-btn" id="winMinBtn" title="Свернуть">—</button>
+                    <button class="win-btn" id="winMaxBtn" title="Развернуть">▢</button>
+                    <button class="win-btn close" id="winCloseBtn" title="Свернуть в трей">✕</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- ОСНОВНОЙ КОНТЕНТ ВКЛАДОК -->
+        <main class="arz-content">
+            <!-- ВКЛАДКА 1: ГЛАВНАЯ -->
+            <section class="tab-pane active" id="tab-home">
+                <div class="home-hero">
+                    <div class="home-left">
+                        <div class="home-logo-wrap">
+                            <h1 class="home-title" id="homeTitleFallback">ARIZONA</h1>
+                            <img src="/api/theme/logo" class="home-hero-logo" id="homeHeroLogo" alt="ARIZONA" style="display:none;" />
+                        </div>
+
+                        <div class="home-online-block">
+                            <div class="home-online-caption">Общий онлайн</div>
+                            <div class="home-online-row">
+                                <span class="online-pulse"></span>
+                                <span class="home-online-count" id="totalOnlineBadge">...</span>
+                            </div>
+                        </div>
+
+                        <div class="home-socials-bar">
+                            <button class="site-pill-btn social-link" data-url="https://arizona-rp.com">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                                </svg>
+                                <span>Сайт</span>
+                            </button>
+                            <button class="social-icon-btn social-link" data-url="https://www.youtube.com/@ArizonaGames" title="YouTube">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>
+                            </button>
+                            <button class="social-icon-btn social-link" data-url="https://vk.com/arizonastaterp" title="ВКонтакте">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M15.07 2H8.93C3.33 2 2 3.33 2 8.93v6.14C2 20.67 3.33 22 8.93 22h6.14c5.6 0 6.93-1.33 6.93-6.93V8.93C22 3.33 20.67 2 15.07 2zm3.08 14.27h-1.46c-.55 0-.72-.44-1.71-1.44-.86-.83-1.24-.94-1.45-.94-.3 0-.38.08-.38.49v1.31c0 .35-.11.56-1.04.56-1.54 0-3.25-.93-4.45-2.67-1.81-2.55-2.3-4.46-2.3-4.85 0-.21.08-.41.49-.41h1.46c.37 0 .51.17.65.56.71 2.06 1.91 3.86 2.4 3.86.18 0 .27-.08.27-.55v-2.14c-.06-1-.59-1.08-.59-1.43 0-.17.14-.34.37-.34h2.29c.31 0 .42.17.42.53v2.89c0 .31.14.42.23.42.18 0 .34-.11.68-.45 1.05-1.18 1.8-2.99 1.8-2.99.1-.21.27-.41.64-.41h1.46c.44 0 .53.22.44.53-.19.86-1.97 3.38-1.97 3.38-.15.25-.21.37 0 .64.15.21.66.64 1 1.04.62.7 1.1 1.29 1.23 1.7.12.4-.08.61-.49.61z"/></svg>
+                            </button>
+                            <button class="social-icon-btn social-link" data-url="https://t.me/arizona_rpcom" title="Telegram">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>
+                            </button>
+                            <button class="social-icon-btn social-link" data-url="https://discord.gg/arizona-games" title="Discord">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.37-.45.86-.61 1.25a18.27 18.27 0 0 0-5.49 0c-.16-.39-.41-.88-.62-1.25a.08.08 0 0 0-.08-.04A19.74 19.74 0 0 0 3.67 4.37a.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.05 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.22-2a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.89.08.08 0 0 1-.01-.13c.13-.09.25-.19.37-.29a.08.08 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.07 0a.08.08 0 0 1 .08.01c.12.1.25.2.37.29a.08.08 0 0 1-.01.13c-.6.35-1.22.65-1.87.89a.08.08 0 0 0-.04.11c.36.7.77 1.37 1.22 2a.08.08 0 0 0 .08.03 19.83 19.83 0 0 0 6-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03zM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42z"/></svg>
+                            </button>
+                            <button class="social-text-link social-link" data-url="https://forum.arizona-rp.com">Форум</button>
+                            <button class="social-text-link social-link" data-url="https://help.arizona-rp.com">База знаний</button>
+                        </div>
+
+                        <!-- Блок новостей (ОБНОВЛЕНИЯ, включается/выключается в настройках) -->
+                        <div class="news-section" id="newsSection">
+                            <div class="news-section-title">ОБНОВЛЕНИЯ</div>
+                            <div class="news-cards" id="newsGrid"></div>
+                            <div class="news-dots" id="newsDots"></div>
+                        </div>
+
+                        <!-- Компактная строка быстрого запуска и ярлыков -->
+                        <div class="home-quick-links">
+                            <button class="home-mini-btn" id="createLnkBtn" title="Создать ярлык (.lnk) на Рабочем столе для быстрого входа">🔗 Ярлык (.lnk)</button>
+                            <button class="home-mini-btn" id="createBatBtn" title="Создать батник (.bat) на Рабочем столе">📄 Батник (.bat)</button>
+                            <div class="pinned-quick-row" id="pinnedQuickRow"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ВКЛАДКА 2: СЕРВЕРА -->
+            <section class="tab-pane" id="tab-servers">
+                <div class="pane-toolbar">
+                    <div class="search-box">
+                        <input type="text" id="serverSearchInput" placeholder="🔍 Поиск сервера по названию, номеру или IP..." />
+                    </div>
+                    <div class="filter-group">
+                        <button class="chip-btn active" data-srv-filter="all">Все сервера</button>
+                        <button class="chip-btn" data-srv-filter="fav">⭐ Избранные</button>
+                        <button class="chip-btn" data-srv-filter="pinned">📌 Закреплённые</button>
+                        <button class="chip-btn" data-srv-filter="custom">🌐 Свои сервера</button>
+                        <button class="chip-btn chip-accent" id="addCustomServerBtn">➕ Добавить сервер</button>
+                        <button class="chip-btn" id="pingAllBtn">📡 Пинг</button>
+                        <button class="chip-btn" id="refreshServersBtn">🔄 Обновить</button>
+                    </div>
+                </div>
+                <div class="servers-grid" id="serversGrid">
+                    <div class="loading-state">Загрузка списка серверов Arizona RP...</div>
+                </div>
+            </section>
+
+            <!-- ВКЛАДКА 3: МОДЫ И СКРИПТЫ -->
+            <section class="tab-pane" id="tab-mods">
+                <div class="pane-toolbar">
+                    <div class="search-box">
+                        <input type="text" id="modSearchInput" placeholder="🔍 Поиск скрипта (.asi, .lua, .cs, .sf)..." />
+                    </div>
+                    <div class="filter-group">
+                        <button class="chip-btn active" data-mod-filter="all">ВСЕ МОДЫ</button>
+                        <button class="chip-btn" data-mod-filter="asi">Плагины (.ASI)</button>
+                        <button class="chip-btn" data-mod-filter="lua">MoonLoader (.LUA)</button>
+                        <button class="chip-btn" data-mod-filter="cleo">CLEO (.CS)</button>
+                        <button class="chip-btn" data-mod-filter="sf">SAMPFUNCS (.SF)</button>
+                        <button class="chip-btn" id="refreshModsBtn">🔄 Обновить</button>
+                    </div>
+                </div>
+                <div class="mods-list" id="modsList">
+                    <div class="loading-state">Сканирование папки игры...</div>
+                </div>
+            </section>
+
+            <!-- ВКЛАДКА 4: НАСТРОЙКИ ЗАПУСКА -->
+            <section class="tab-pane" id="tab-settings">
+                <div class="settings-tab-wrap" id="settingsContainer"></div>
+            </section>
+        </main>
+
+        <!-- НИЖНИЙ ФУТЕР ОРИГИНАЛЬНОГО ЛАУНЧЕРА -->
+        <footer class="arz-footer">
+            <div class="footer-status">
+                <div class="footer-percent">100%</div>
+                <div class="footer-bar-wrap">
+                    <div class="footer-bar-label" id="footerStatusText">Готово к запуску игры</div>
+                    <div class="footer-bar-track">
+                        <div class="footer-bar-fill"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="footer-server-picker-wrap">
+                <div class="server-picker-popup" id="serverPickerPopup">
+                    <div class="sp-popup-header">
+                        <input type="text" id="pickerSearchInput" placeholder="Поиск сервера..." />
+                        <button class="sp-add-btn" id="pickerAddCustomBtn" title="Добавить свой сервер">➕ Свой</button>
+                        <button class="sp-all-btn" id="pickerAllTabBtn" title="Открыть вкладку Сервера">Все ↗</button>
+                    </div>
+                    <div class="sp-popup-list" id="serverPickerList"></div>
+                </div>
+
+                <div class="footer-server-select" id="footerServerPicker" title="Выбрать сервер">
+                    <div class="srv-online-dot"></div>
+                    <div class="footer-srv-info">
+                        <div class="footer-srv-caption" id="selectedServerOnlineCaption">Выбранный сервер:</div>
+                        <div class="footer-srv-name" id="selectedServerName">#11 Prescott</div>
+                    </div>
+                    <span class="footer-srv-arrow">▲</span>
+                </div>
+            </div>
+
+            <button class="arz-play-btn" id="playBtn">
+                <span>ИГРАТЬ</span>
+            </button>
+        </footer>
+
+        <!-- ПРАВАЯ ВЫДВИЖНАЯ ПАНЕЛЬ НАСТРОЕК (КАК В ОРИГИНАЛЬНОМ ЛАУНЧЕРЕ) -->
+        <div class="drawer-backdrop" id="drawerBackdrop"></div>
+        <aside class="preferences-drawer" id="preferencesDrawer">
+            <header class="pref-header">
+                <div class="pref-header-left">
+                    <span class="pref-header-icon">⚙️</span>
+                    <span class="pref-header-title">Настройки</span>
+                </div>
+                <button class="pref-close-btn" id="closeSettingsDrawerBtn" title="Закрыть настройки">→</button>
+            </header>
+            <div class="pref-main" id="drawerSettingsContainer"></div>
+        </aside>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО: ДОБАВИТЬ СВОЙ СЕРВЕР -->
+    <div class="modal-overlay" id="customServerModal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>🌐 Добавить свой сервер</h3>
+                <button class="modal-close" id="closeCustomModalBtn">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="modal-field">
+                    <label>Название сервера</label>
+                    <input type="text" id="csNameInput" placeholder="Например: Arizona Bonus / Мой сервер" />
+                </div>
+                <div class="modal-row-2">
+                    <div class="modal-field">
+                        <label>IP адрес (можно IP:Порт)</label>
+                        <input type="text" id="csIpInput" placeholder="185.169.134.4:7777" />
+                    </div>
+                    <div class="modal-field" style="max-width: 120px;">
+                        <label>Порт</label>
+                        <input type="number" id="csPortInput" value="7777" min="1" max="65535" />
+                    </div>
+                </div>
+                <div class="modal-row-2">
+                    <div class="modal-field">
+                        <label>Никнейм для этого сервера (опц.)</label>
+                        <input type="text" id="csNickInput" placeholder="По умолчанию из профиля" />
+                    </div>
+                    <div class="modal-field">
+                        <label>Пароль сервера (-z, опц.)</label>
+                        <input type="password" id="csPassInput" placeholder="Необязательно" />
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="modal-btn-secondary" id="cancelCustomServerBtn">Отмена</button>
+                <button class="modal-btn-primary" id="saveCustomServerBtn">Добавить и выбрать</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО: ПОЧИНИТЬ ИГРУ -->
+    <div class="modal-overlay" id="repairModal">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3>🔧 Починить игру?</h3>
+                <button class="modal-close" id="closeRepairModalBtn">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="repair-desc">Выберите режим восстановления файлов и настроек игры (пользовательские скрипты не удаляются):</p>
+                <ul class="repair-list">
+                    <li><b>Обычная:</b> безопасная починка реестра GameUX и проверка лимитов игры (ваши настройки клавиш и чувствительности НЕ затрагиваются).</li>
+                    <li><b>Глубокая:</b> полное восстановление системных плагинов <code>.asi</code>, очистка временных краш-логов и сброс конфигурации <code>.set</code>.</li>
+                </ul>
+            </div>
+            <div class="modal-footer">
+                <button class="modal-btn-secondary" id="repairNormalBtn">Обычная</button>
+                <button class="modal-btn-primary" id="repairDeepBtn">Глубокая</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="/js/app.js"></script>
+    <script src="/js/servers.js"></script>
+    <script src="/js/mods.js"></script>
+    <script src="/js/settings.js"></script>
+</body>
+</html>
