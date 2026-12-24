@@ -35,8 +35,9 @@ fn main() {
     // If the exe is already running, fs::write might fail with Access Denied — ignore and just launch/focus
     let _ = ensure_file(&exe_path, LAUNCHER_EXE);
 
-    let wrapper_dir = env::current_exe()
-        .ok()
+    let wrapper_exe = env::current_exe().ok();
+    let wrapper_dir = wrapper_exe
+        .as_ref()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| runtime_dir.clone());
 
@@ -46,6 +47,9 @@ fn main() {
     cmd.current_dir(&runtime_dir)
         .env("ARIZONA_LAUNCHER_APP_DIR", &wrapper_dir)
         .args(&args);
+    if let Some(ref wexe) = wrapper_exe {
+        cmd.env("ARIZONA_LAUNCHER_WRAPPER_EXE", wexe);
+    }
 
     let _ = cmd.spawn();
 }

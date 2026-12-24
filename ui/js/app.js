@@ -645,6 +645,68 @@ function setupAppListeners() {
         }
     });
 
+    // Самообновление лаунчера с GitHub Releases
+    let cachedLauncherUpdate = null;
+    const launcherUpdBtn = document.getElementById('launcherSelfUpdateBtn');
+
+    const checkLauncherUpdateSilent = async (showUpToDateToast = false) => {
+        try {
+            const res = await window.apiGet('/api/launcher/update/check');
+            if (res && res.ok && res.info) {
+                cachedLauncherUpdate = res.info;
+                if (res.info.update_available && launcherUpdBtn) {
+                    launcherUpdBtn.textContent = `⬆ Обновить лаунчер v${res.info.latest_version}`;
+                    launcherUpdBtn.style.borderColor = '#22c55e';
+                    launcherUpdBtn.style.color = '#86efac';
+                    window.showToast(`Доступна новая версия лаунчера: v${res.info.latest_version}`);
+                } else if (showUpToDateToast) {
+                    window.showToast(`У вас последняя версия лаунчера (v${res.info.current_version})`);
+                }
+                return res.info;
+            } else if (showUpToDateToast) {
+                window.showToast(res?.error || 'Не удалось проверить обновления лаунчера', true);
+            }
+        } catch {
+            if (showUpToDateToast) {
+                window.showToast('Ошибка проверки обновлений лаунчера', true);
+            }
+        }
+        return null;
+    };
+
+    launcherUpdBtn?.addEventListener('click', async () => {
+        const info = cachedLauncherUpdate?.update_available
+            ? cachedLauncherUpdate
+            : await checkLauncherUpdateSilent(true);
+        if (!info || !info.update_available) return;
+
+        const oldText = launcherUpdBtn.textContent;
+        launcherUpdBtn.disabled = true;
+        launcherUpdBtn.textContent = '⏳ Скачивание...';
+        const statusEl = document.getElementById('footerStatusText');
+        if (statusEl) statusEl.textContent = `Скачивание лаунчера v${info.latest_version}...`;
+
+        try {
+            const res = await window.apiPost('/api/launcher/update/apply', {
+                download_url: info.download_url,
+            });
+            if (res && res.ok) {
+                if (statusEl) statusEl.textContent = res.message || 'Перезапуск лаунчера...';
+                window.showToast(res.message || 'Перезапуск лаунчера...');
+            } else {
+                window.showToast(res?.error || 'Не удалось обновить лаунчер', true);
+                launcherUpdBtn.disabled = false;
+                launcherUpdBtn.textContent = oldText;
+            }
+        } catch {
+            window.showToast('Ошибка при обновлении лаунчера', true);
+            launcherUpdBtn.disabled = false;
+            launcherUpdBtn.textContent = oldText;
+        }
+    });
+
+    window.checkLauncherUpdateSilent = checkLauncherUpdateSilent;
+
     // Escape закрывает попапы/модалки/панель
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
@@ -668,5 +730,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     ]);
     if (window.loadMods) {
         window.loadMods();
+    }
+    if (window.checkLauncherUpdateSilent) {
+        window.checkLauncherUpdateSilent(false);
     }
 });

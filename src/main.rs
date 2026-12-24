@@ -4,6 +4,7 @@ mod config;
 mod embedded_ui;
 mod launcher;
 mod mods;
+mod self_update;
 mod server_http;
 mod servers;
 mod updater;

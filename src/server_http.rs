@@ -12,6 +12,7 @@ use crate::servers::{
     load_cached_servers, merge_servers, ping_server, query_samp_info, refresh_custom_stats,
     NewsItem, ServerInfo, CREATE_NO_WINDOW,
 };
+use crate::self_update::{check_launcher_update, download_and_apply_launcher_update};
 use crate::updater::UpdaterHandle;
 use std::collections::HashMap;
 use std::fs;
@@ -656,6 +657,56 @@ fn handle_request(
             let _ = req.respond(json_response(&resp, 200));
             return;
         }
+    }
+
+    // --- API САМООБНОВЛЕНИЯ ЛАУНЧЕРА (GITHUB RELEASES) ---
+    if url == "/api/launcher/update/check" && method == Method::Get {
+        match check_launcher_update() {
+            Ok(info) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": true, "info": info }),
+                    200,
+                ));
+            }
+            Err(e) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": false, "error": e }),
+                    200,
+                ));
+            }
+        }
+        return;
+    }
+
+    if url == "/api/launcher/update/apply" && method == Method::Post {
+        let body = read_body(&mut req);
+        let mut dl_url = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v.get("download_url").and_then(|u| u.as_str()).map(|s| s.to_string()))
+            .unwrap_or_default();
+
+        if dl_url.is_empty() {
+            if let Ok(info) = check_launcher_update() {
+                dl_url = info.download_url;
+            }
+        }
+
+        match download_and_apply_launcher_update(&dl_url) {
+            Ok(msg) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": true, "message": msg }),
+                    200,
+                ));
+                let _ = proxy.send_event(UserWindowEvent::ExitApp);
+            }
+            Err(e) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": false, "error": e }),
+                    400,
+                ));
+            }
+        }
+        return;
     }
 
     // --- API ПОЧИНКИ / ДРАЙВЕРОВ / АВТОЗАПУСКА / ДЕЛЬТА-ОБНОВЛЕНИЯ ---

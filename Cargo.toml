@@ -1,6 +1,6 @@
 [package]
 name = "arizona-custom-launcher"
-version = "2.0.0"
+version = "2.2.0"
 edition = "2021"
 authors = ["AI & User"]
 description = "Custom modular Rust launcher for Arizona RP (Native Window + System Tray)"
