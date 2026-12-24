@@ -16,8 +16,15 @@ const MANIFEST_TEST_URL: &str = "https://pc.az-ins.com/test/game.json";
 const BASE_TEST_URL: &str = "https://pc.az-ins.com/test/game/";
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct PendingUpdateFile {
+    pub rel_path: String,
+    pub size: u64,
+    pub status: String, // "new" | "modified"
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct UpdateStatus {
-    pub phase: String, // idle | checking | downloading | done | error | cancelled
+    pub phase: String, // idle | checking | ready | downloading | done | error | cancelled
     pub percent: f32,
     pub status_text: String,
     pub total_files: usize,
@@ -29,6 +36,7 @@ pub struct UpdateStatus {
     pub downloaded_bytes: u64,
     pub saved_bytes: u64,
     pub current_file: String,
+    pub pending_files: Vec<PendingUpdateFile>,
     pub error: Option<String>,
 }
 
@@ -47,15 +55,25 @@ impl Default for UpdateStatus {
             downloaded_bytes: 0,
             saved_bytes: 0,
             current_file: String::new(),
+            pending_files: Vec::new(),
             error: None,
         }
     }
+}
+
+struct PendingPlan {
+    game_dir: PathBuf,
+    base_url: &'static str,
+    files: Vec<ManifestFile>,
+    skipped_files: usize,
+    saved_bytes: u64,
 }
 
 pub struct UpdaterHandle {
     pub status: Arc<Mutex<UpdateStatus>>,
     pub cancel_flag: Arc<AtomicBool>,
     pub running: Arc<AtomicBool>,
+    pending_plan: Arc<Mutex<Option<PendingPlan>>>,
 }
 
 impl UpdaterHandle {
@@ -64,6 +82,7 @@ impl UpdaterHandle {
             status: Arc::new(Mutex::new(UpdateStatus::default())),
             cancel_flag: Arc::new(AtomicBool::new(false)),
             running: Arc::new(AtomicBool::new(false)),
+            pending_plan: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -73,20 +92,64 @@ impl UpdaterHandle {
 
     pub fn cancel(&self) {
         self.cancel_flag.store(true, Ordering::SeqCst);
+        *self.pending_plan.lock().unwrap() = None;
+        let mut st = self.status.lock().unwrap();
+        if st.phase == "ready" {
+            st.phase = "cancelled".to_string();
+            st.status_text = "Обновление отменено".to_string();
+            st.pending_files.clear();
+        }
     }
 
-    pub fn start_update(&self, game_path: String, test_branch: bool) -> Result<(), String> {
+    pub fn start_check(&self, game_path: String, test_branch: bool) -> Result<(), String> {
+        if self.running.swap(true, Ordering::SeqCst) {
+            return Err("Проверка или обновление уже выполняется".to_string());
+        }
+        self.cancel_flag.store(false, Ordering::SeqCst);
+        *self.pending_plan.lock().unwrap() = None;
+
+        let status = Arc::clone(&self.status);
+        let cancel = Arc::clone(&self.cancel_flag);
+        let running = Arc::clone(&self.running);
+        let plan_ref = Arc::clone(&self.pending_plan);
+
+        std::thread::spawn(move || {
+            let res = run_check_phase(&game_path, test_branch, &status, &cancel, &plan_ref);
+            if let Err(err) = res {
+                let mut st = status.lock().unwrap();
+                if cancel.load(Ordering::SeqCst) {
+                    st.phase = "cancelled".to_string();
+                    st.status_text = "Проверка отменена".to_string();
+                    st.error = None;
+                } else {
+                    st.phase = "error".to_string();
+                    st.status_text = format!("Ошибка проверки: {}", err);
+                    st.error = Some(err);
+                }
+            }
+            running.store(false, Ordering::SeqCst);
+        });
+
+        Ok(())
+    }
+
+    pub fn start_apply(&self, selected_paths: Option<Vec<String>>) -> Result<(), String> {
         if self.running.swap(true, Ordering::SeqCst) {
             return Err("Обновление уже выполняется".to_string());
         }
-        self.cancel_flag.store(false, Ordering::SeqCst);
+        let plan = self.pending_plan.lock().unwrap().take();
+        let Some(plan) = plan else {
+            self.running.store(false, Ordering::SeqCst);
+            return Err("Нет подготовленного списка файлов. Сначала проверьте обновления.".to_string());
+        };
 
+        self.cancel_flag.store(false, Ordering::SeqCst);
         let status = Arc::clone(&self.status);
         let cancel = Arc::clone(&self.cancel_flag);
         let running = Arc::clone(&self.running);
 
         std::thread::spawn(move || {
-            let res = run_delta_update(&game_path, test_branch, &status, &cancel);
+            let res = run_download_phase(plan, selected_paths, &status, &cancel);
             if let Err(err) = res {
                 let mut st = status.lock().unwrap();
                 if cancel.load(Ordering::SeqCst) {
@@ -288,11 +351,12 @@ fn download_file_resumable(url: &str, part_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn run_delta_update(
+fn run_check_phase(
     game_path: &str,
     test_branch: bool,
     status: &Arc<Mutex<UpdateStatus>>,
     cancel: &Arc<AtomicBool>,
+    plan_ref: &Arc<Mutex<Option<PendingPlan>>>,
 ) -> Result<(), String> {
     let game_dir = PathBuf::from(game_path);
     if !game_dir.exists() {
@@ -321,6 +385,7 @@ fn run_delta_update(
 
     let mut cache = load_hash_cache(&game_dir);
     let mut to_download: Vec<ManifestFile> = Vec::new();
+    let mut pending_ui: Vec<PendingUpdateFile> = Vec::new();
     let mut skipped_files = 0usize;
     let mut saved_bytes = 0u64;
     let mut total_download_bytes = 0u64;
@@ -332,6 +397,7 @@ fn run_delta_update(
 
         let local_path = game_dir.join(mf.rel_path.replace('/', "\\"));
         let mut is_up_to_date = false;
+        let local_exists = local_path.is_file();
 
         if let Ok(meta) = fs::metadata(&local_path) {
             if meta.is_file() && meta.len() == mf.size {
@@ -364,6 +430,15 @@ fn run_delta_update(
             saved_bytes += mf.size;
         } else {
             total_download_bytes += mf.size;
+            pending_ui.push(PendingUpdateFile {
+                rel_path: mf.rel_path.clone(),
+                size: mf.size,
+                status: if local_exists {
+                    "modified".to_string()
+                } else {
+                    "new".to_string()
+                },
+            });
             to_download.push(mf.clone());
         }
 
@@ -394,6 +469,7 @@ fn run_delta_update(
         st.phase = "done".to_string();
         st.percent = 100.0;
         st.current_file.clear();
+        st.pending_files.clear();
         st.status_text = format!(
             "Игра актуальна! Пропущено {} неизменённых файлов ({})",
             skipped_files,
@@ -402,25 +478,93 @@ fn run_delta_update(
         return Ok(());
     }
 
+    *plan_ref.lock().unwrap() = Some(PendingPlan {
+        game_dir,
+        base_url,
+        files: to_download,
+        skipped_files,
+        saved_bytes,
+    });
+
+    let mut st = status.lock().unwrap();
+    st.phase = "ready".to_string();
+    st.percent = 100.0;
+    st.current_file.clear();
+    st.pending_files = pending_ui;
+    st.status_text = format!(
+        "Найдено {} изменённых файлов ({}). Выберите файлы для обновления",
+        st.changed_files,
+        format_bytes(total_download_bytes)
+    );
+    Ok(())
+}
+
+fn run_download_phase(
+    plan: PendingPlan,
+    selected_paths: Option<Vec<String>>,
+    status: &Arc<Mutex<UpdateStatus>>,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(), String> {
+    let PendingPlan {
+        game_dir,
+        base_url,
+        files,
+        skipped_files,
+        saved_bytes,
+    } = plan;
+
+    let selected_set: Option<std::collections::HashSet<String>> =
+        selected_paths.map(|v| v.into_iter().collect());
+
+    let mut to_download = Vec::new();
+    let mut user_skipped = 0usize;
+    let mut total_download_bytes = 0u64;
+
+    for mf in files {
+        let keep = match &selected_set {
+            Some(set) => set.contains(&mf.rel_path),
+            None => true,
+        };
+        if keep {
+            total_download_bytes += mf.size;
+            to_download.push(mf);
+        } else {
+            user_skipped += 1;
+        }
+    }
+
+    if to_download.is_empty() {
+        let mut st = status.lock().unwrap();
+        st.phase = "done".to_string();
+        st.percent = 100.0;
+        st.pending_files.clear();
+        st.status_text = format!("Обновление пропущено (отклонено {} файлов)", user_skipped);
+        return Ok(());
+    }
+
+    let total_changed = to_download.len();
     {
         let mut st = status.lock().unwrap();
         st.phase = "downloading".to_string();
         st.percent = 0.0;
-        st.changed_files = to_download.len();
+        st.changed_files = total_changed;
+        st.downloaded_files = 0;
+        st.downloaded_bytes = 0;
         st.total_bytes = total_download_bytes;
+        st.pending_files.clear();
         st.status_text = format!(
-            "Скачивание изменённых файлов: 0/{} (0 / {})",
-            to_download.len(),
+            "Скачивание выбранных файлов: 0/{} (0 / {})",
+            total_changed,
             format_bytes(total_download_bytes)
         );
     }
 
+    let cache = load_hash_cache(&game_dir);
     let queue = Arc::new(Mutex::new(VecDeque::from(to_download)));
     let cache_shared = Arc::new(Mutex::new(cache));
     let downloaded_files = Arc::new(AtomicUsize::new(0));
     let downloaded_bytes = Arc::new(AtomicU64::new(0));
     let first_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-    let total_changed = status.lock().unwrap().changed_files;
 
     let workers = 4usize.min(total_changed.max(1));
     let mut handles = Vec::with_capacity(workers);

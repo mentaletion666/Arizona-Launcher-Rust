@@ -580,9 +580,131 @@ function setupAppListeners() {
     // Кнопка ИГРАТЬ
     document.getElementById('playBtn')?.addEventListener('click', () => window.launchServer(null));
 
-    // Инкрементальное обновление игры (качает только изменённые файлы)
+    // Инкрементальное обновление игры с предпросмотром и выбором файлов
     let updatePollTimer = null;
     let updateRunning = false;
+    let pendingFilesData = [];
+    let selectedFilePaths = new Set();
+
+    const formatBytesJs = (b) => {
+        if (b >= 1073741824) return `${(b / 1073741824).toFixed(2)} ГБ`;
+        if (b >= 1048576) return `${(b / 1048576).toFixed(1)} МБ`;
+        if (b >= 1024) return `${Math.round(b / 1024)} КБ`;
+        return `${b} Б`;
+    };
+
+    const updateApplyBtnLabel = () => {
+        const btn = document.getElementById('applySelectedUpdateBtn');
+        if (!btn) return;
+        let totalB = 0;
+        let count = 0;
+        for (const f of pendingFilesData) {
+            if (selectedFilePaths.has(f.rel_path)) {
+                count += 1;
+                totalB += f.size || 0;
+            }
+        }
+        btn.textContent = count > 0
+            ? `Скачать выбранные (${count} шт., ${formatBytesJs(totalB)})`
+            : 'Пропустить все файлы';
+    };
+
+    const renderUpdateFilesList = () => {
+        const listEl = document.getElementById('updFilesList');
+        if (!listEl) return;
+        const q = (document.getElementById('updFileSearch')?.value || '').trim().toLowerCase();
+        const filtered = pendingFilesData.filter((f) => !q || f.rel_path.toLowerCase().includes(q));
+
+        listEl.innerHTML = '';
+        if (filtered.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'upd-empty';
+            empty.textContent = 'Файлы по фильтру не найдены';
+            listEl.appendChild(empty);
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        for (const f of filtered) {
+            const row = document.createElement('label');
+            row.className = 'upd-file-row';
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = selectedFilePaths.has(f.rel_path);
+            cb.addEventListener('change', () => {
+                if (cb.checked) selectedFilePaths.add(f.rel_path);
+                else selectedFilePaths.delete(f.rel_path);
+                updateApplyBtnLabel();
+            });
+
+            const badge = document.createElement('span');
+            badge.className = `upd-badge ${f.status === 'new' ? 'upd-badge-new' : 'upd-badge-mod'}`;
+            badge.textContent = f.status === 'new' ? 'НОВЫЙ' : 'ИЗМЕНЁН';
+
+            const pathEl = document.createElement('span');
+            pathEl.className = 'upd-file-path';
+            pathEl.textContent = f.rel_path;
+
+            const sizeEl = document.createElement('span');
+            sizeEl.className = 'upd-file-size';
+            sizeEl.textContent = formatBytesJs(f.size || 0);
+
+            row.appendChild(cb);
+            row.appendChild(badge);
+            row.appendChild(pathEl);
+            row.appendChild(sizeEl);
+            frag.appendChild(row);
+        }
+        listEl.appendChild(frag);
+        updateApplyBtnLabel();
+    };
+
+    const openUpdatePreviewModal = (st) => {
+        pendingFilesData = st.pending_files || [];
+        selectedFilePaths = new Set(pendingFilesData.map((f) => f.rel_path));
+        const sumEl = document.getElementById('updSummaryBar');
+        if (sumEl) {
+            sumEl.textContent = `Изменено/новых: ${pendingFilesData.length} • Пропущено неизменённых: ${st.skipped_files || 0} (сэкономлено ${formatBytesJs(st.saved_bytes || 0)})`;
+        }
+        const searchEl = document.getElementById('updFileSearch');
+        if (searchEl) searchEl.value = '';
+        renderUpdateFilesList();
+        document.getElementById('updatePreviewModal')?.classList.add('open');
+    };
+
+    const closeUpdatePreviewModal = () => {
+        document.getElementById('updatePreviewModal')?.classList.remove('open');
+    };
+
+    document.getElementById('updFileSearch')?.addEventListener('input', renderUpdateFilesList);
+    document.getElementById('updSelectAllBtn')?.addEventListener('click', () => {
+        selectedFilePaths = new Set(pendingFilesData.map((f) => f.rel_path));
+        renderUpdateFilesList();
+    });
+    document.getElementById('updDeselectAllBtn')?.addEventListener('click', () => {
+        selectedFilePaths.clear();
+        renderUpdateFilesList();
+    });
+    const cancelPreview = async () => {
+        closeUpdatePreviewModal();
+        await window.apiPost('/api/update/cancel', {});
+    };
+    document.getElementById('closeUpdatePreviewBtn')?.addEventListener('click', cancelPreview);
+    document.getElementById('cancelUpdatePreviewBtn')?.addEventListener('click', cancelPreview);
+    document.getElementById('applySelectedUpdateBtn')?.addEventListener('click', async () => {
+        closeUpdatePreviewModal();
+        const selected = Array.from(selectedFilePaths);
+        const res = await window.apiPost('/api/update/apply', { selected_files: selected });
+        if (res && res.ok) {
+            updateRunning = true;
+            if (updatePollTimer) clearInterval(updatePollTimer);
+            await pollUpdateStatus();
+            updatePollTimer = setInterval(pollUpdateStatus, 350);
+        } else {
+            window.showToast(res?.error || 'Не удалось запустить загрузку', true);
+        }
+    });
 
     const applyUpdateStatusUI = (st) => {
         const pctEl = document.getElementById('footerPercent');
@@ -610,7 +732,9 @@ function setupAppListeners() {
             if (!active) {
                 clearInterval(updatePollTimer);
                 updatePollTimer = null;
-                if (st.phase === 'done') {
+                if (st.phase === 'ready') {
+                    openUpdatePreviewModal(st);
+                } else if (st.phase === 'done') {
                     window.showToast(st.status_text || 'Игра обновлена!');
                 } else if (st.phase === 'error') {
                     window.showToast(st.status_text || 'Ошибка обновления', true);
@@ -631,17 +755,17 @@ function setupAppListeners() {
             return;
         }
         try {
-            const res = await window.apiPost('/api/update/start', {});
+            const res = await window.apiPost('/api/update/check', {});
             if (res && res.ok) {
                 updateRunning = true;
                 if (updatePollTimer) clearInterval(updatePollTimer);
                 await pollUpdateStatus();
                 updatePollTimer = setInterval(pollUpdateStatus, 350);
             } else {
-                window.showToast(res?.error || 'Не удалось запустить обновление', true);
+                window.showToast(res?.error || 'Не удалось запустить проверку', true);
             }
         } catch {
-            window.showToast('Ошибка запуска обновления', true);
+            window.showToast('Ошибка проверки обновлений', true);
         }
     });
 
@@ -733,5 +857,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (window.checkLauncherUpdateSilent) {
         window.checkLauncherUpdateSilent(false);
+    }
+    if (window.pingVisibleServers) {
+        window.pingVisibleServers(true);
+        setInterval(() => window.pingVisibleServers(true), 60000);
     }
 });

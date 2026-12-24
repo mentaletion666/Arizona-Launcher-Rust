@@ -277,6 +277,29 @@
         </div>
     </div>
 
+    <!-- МОДАЛЬНОЕ ОКНО: ВЫБОР ФАЙЛОВ ОБНОВЛЕНИЯ -->
+    <div class="modal-overlay" id="updatePreviewModal">
+        <div class="modal-card modal-card-wide">
+            <div class="modal-header">
+                <h3>⚡ Обновление игры — выбор файлов</h3>
+                <button class="modal-close" id="closeUpdatePreviewBtn">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="upd-summary-bar" id="updSummaryBar">Найдено изменённых файлов: 0</div>
+                <div class="upd-toolbar">
+                    <input type="text" id="updFileSearch" placeholder="🔍 Фильтр файлов (.txd, .img, .asi...)" />
+                    <button class="chip-btn" id="updSelectAllBtn">Выбрать все</button>
+                    <button class="chip-btn" id="updDeselectAllBtn">Снять все</button>
+                </div>
+                <div class="upd-files-list" id="updFilesList"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="modal-btn-secondary" id="cancelUpdatePreviewBtn">Отмена</button>
+                <button class="modal-btn-primary" id="applySelectedUpdateBtn">Скачать выбранные</button>
+            </div>
+        </div>
+    </div>
+
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="/js/app.js"></script>

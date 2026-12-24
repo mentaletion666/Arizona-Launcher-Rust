@@ -716,9 +716,33 @@ fn handle_request(
         return;
     }
 
-    if url == "/api/update/start" && method == Method::Post {
+    if (url == "/api/update/start" || url == "/api/update/check") && method == Method::Post {
         let cfg = cfg_state.lock().unwrap().clone();
-        match updater_state.start_update(cfg.game_path, cfg.flags.test_branch) {
+        match updater_state.start_check(cfg.game_path, cfg.flags.test_branch) {
+            Ok(()) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": true }),
+                    200,
+                ));
+            }
+            Err(e) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": false, "error": e }),
+                    400,
+                ));
+            }
+        }
+        return;
+    }
+
+    if url == "/api/update/apply" && method == Method::Post {
+        let body = read_body(&mut req);
+        let selected: Option<Vec<String>> = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v.get("selected_files").cloned())
+            .and_then(|arr| serde_json::from_value(arr).ok());
+
+        match updater_state.start_apply(selected) {
             Ok(()) => {
                 let _ = req.respond(json_response(
                     &serde_json::json!({ "ok": true }),

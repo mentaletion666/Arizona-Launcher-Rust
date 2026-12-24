@@ -396,39 +396,48 @@ window.refreshServersLive = async function () {
     }
 };
 
-window.pingVisibleServers = async function () {
+let isPingingServers = false;
+
+window.pingVisibleServers = async function (silent = false) {
+    if (isPingingServers) return;
     const list = window.serversList || [];
     if (list.length === 0) return;
 
+    isPingingServers = true;
     const btn = document.getElementById('pingAllBtn');
     const oldText = btn ? btn.textContent : '';
-    if (btn) {
+    if (btn && !silent) {
         btn.disabled = true;
         btn.textContent = '⏳ Замер...';
     }
 
-    // Ограниченная параллельность (пачками по 8) чтобы быстро замерить пинг всех серверов
-    const batchSize = 8;
-    for (let i = 0; i < list.length; i += batchSize) {
-        const chunk = list.slice(i, i + batchSize);
-        await Promise.all(
-            chunk.map(async (srv) => {
-                try {
-                    const res = await window.apiPost('/api/ping', { ip: srv.ip, port: srv.port });
-                    serverPingCache[srv.number] = typeof res?.ping === 'number' ? res.ping : 'timeout';
-                } catch {
-                    serverPingCache[srv.number] = 'timeout';
-                }
-            })
-        );
-        window.renderServersGrid();
+    try {
+        // Ограниченная параллельность (пачками по 8) чтобы быстро замерить пинг всех серверов
+        const batchSize = 8;
+        for (let i = 0; i < list.length; i += batchSize) {
+            const chunk = list.slice(i, i + batchSize);
+            await Promise.all(
+                chunk.map(async (srv) => {
+                    try {
+                        const res = await window.apiPost('/api/ping', { ip: srv.ip, port: srv.port });
+                        serverPingCache[srv.number] = typeof res?.ping === 'number' ? res.ping : 'timeout';
+                    } catch {
+                        serverPingCache[srv.number] = 'timeout';
+                    }
+                })
+            );
+            window.renderServersGrid();
+        }
+        if (!silent) {
+            window.showToast('Замер пинга завершён');
+        }
+    } finally {
+        isPingingServers = false;
+        if (btn && !silent) {
+            btn.disabled = false;
+            btn.textContent = oldText || '📡 Пинг';
+        }
     }
-
-    if (btn) {
-        btn.disabled = false;
-        btn.textContent = oldText || '📡 Пинг';
-    }
-    window.showToast('Замер пинга завершён');
 };
 
 document.addEventListener('DOMContentLoaded', () => {
