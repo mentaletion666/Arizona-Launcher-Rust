@@ -12,6 +12,7 @@ use crate::servers::{
     load_cached_servers, merge_servers, ping_server, query_samp_info, refresh_custom_stats,
     NewsItem, ServerInfo, CREATE_NO_WINDOW,
 };
+use crate::updater::UpdaterHandle;
 use std::collections::HashMap;
 use std::fs;
 use std::os::windows::process::CommandExt;
@@ -66,6 +67,7 @@ pub fn start_server(
     }));
 
     let asset_cache: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let updater_state = Arc::new(UpdaterHandle::new());
 
     // Фоновое обновление онлайна, списка серверов и новостей при старте без задержки открытия окна
     {
@@ -99,9 +101,10 @@ pub fn start_server(
             let cfg_lock = Arc::clone(&cfg_http);
             let srv_lock = Arc::clone(&srv_http);
             let cache_lock = Arc::clone(&asset_cache);
+            let upd_lock = Arc::clone(&updater_state);
             let proxy_clone = proxy.clone();
             std::thread::spawn(move || {
-                handle_request(request, cfg_lock, srv_lock, cache_lock, proxy_clone);
+                handle_request(request, cfg_lock, srv_lock, cache_lock, upd_lock, proxy_clone);
             });
         }
     });
@@ -223,6 +226,7 @@ fn handle_request(
     cfg_state: SharedConfig,
     srv_state: SharedServers,
     asset_cache: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    updater_state: Arc<UpdaterHandle>,
     proxy: EventLoopProxy<UserWindowEvent>,
 ) {
     let url = req.url().to_string();
@@ -654,7 +658,38 @@ fn handle_request(
         }
     }
 
-    // --- API ПОЧИНКИ / ДРАЙВЕРОВ / АВТОЗАПУСКА ---
+    // --- API ПОЧИНКИ / ДРАЙВЕРОВ / АВТОЗАПУСКА / ДЕЛЬТА-ОБНОВЛЕНИЯ ---
+    if url == "/api/update/status" && method == Method::Get {
+        let snap = updater_state.snapshot();
+        let _ = req.respond(json_response(&snap, 200));
+        return;
+    }
+
+    if url == "/api/update/start" && method == Method::Post {
+        let cfg = cfg_state.lock().unwrap().clone();
+        match updater_state.start_update(cfg.game_path, cfg.flags.test_branch) {
+            Ok(()) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": true }),
+                    200,
+                ));
+            }
+            Err(e) => {
+                let _ = req.respond(json_response(
+                    &serde_json::json!({ "ok": false, "error": e }),
+                    400,
+                ));
+            }
+        }
+        return;
+    }
+
+    if url == "/api/update/cancel" && method == Method::Post {
+        updater_state.cancel();
+        let _ = req.respond(json_response(&serde_json::json!({ "ok": true }), 200));
+        return;
+    }
+
     if url == "/api/repair" && method == Method::Post {
         let body = read_body(&mut req);
         let deep = serde_json::from_str::<serde_json::Value>(&body)

@@ -6,6 +6,7 @@ mod launcher;
 mod mods;
 mod server_http;
 mod servers;
+mod updater;
 
 use config::LauncherConfig;
 use server_http::{get_ui_dir, start_server, UserWindowEvent};

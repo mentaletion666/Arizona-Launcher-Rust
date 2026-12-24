@@ -108,6 +108,7 @@
 
                         <!-- Компактная строка быстрого запуска и ярлыков -->
                         <div class="home-quick-links">
+                            <button class="home-mini-btn" id="checkUpdateBtn" title="При обновлении качает только изменённые файлы (неизменённые .img, .txd, .zip пропускаются)">⚡ Обновить игру</button>
                             <button class="home-mini-btn" id="createLnkBtn" title="Создать ярлык (.lnk) на Рабочем столе для быстрого входа">🔗 Ярлык (.lnk)</button>
                             <button class="home-mini-btn" id="createBatBtn" title="Создать батник (.bat) на Рабочем столе">📄 Батник (.bat)</button>
                             <div class="pinned-quick-row" id="pinnedQuickRow"></div>
@@ -166,11 +167,11 @@
         <!-- НИЖНИЙ ФУТЕР ОРИГИНАЛЬНОГО ЛАУНЧЕРА -->
         <footer class="arz-footer">
             <div class="footer-status">
-                <div class="footer-percent">100%</div>
+                <div class="footer-percent" id="footerPercent">100%</div>
                 <div class="footer-bar-wrap">
                     <div class="footer-bar-label" id="footerStatusText">Готово к запуску игры</div>
                     <div class="footer-bar-track">
-                        <div class="footer-bar-fill"></div>
+                        <div class="footer-bar-fill" id="footerBarFill"></div>
                     </div>
                 </div>
             </div>

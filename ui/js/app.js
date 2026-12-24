@@ -580,6 +580,71 @@ function setupAppListeners() {
     // Кнопка ИГРАТЬ
     document.getElementById('playBtn')?.addEventListener('click', () => window.launchServer(null));
 
+    // Инкрементальное обновление игры (качает только изменённые файлы)
+    let updatePollTimer = null;
+    let updateRunning = false;
+
+    const applyUpdateStatusUI = (st) => {
+        const pctEl = document.getElementById('footerPercent');
+        const fillEl = document.getElementById('footerBarFill');
+        const textEl = document.getElementById('footerStatusText');
+        const btnEl = document.getElementById('checkUpdateBtn');
+
+        const pct = Math.max(0, Math.min(100, Math.round(st.percent ?? 100)));
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (fillEl) fillEl.style.width = `${pct}%`;
+        if (textEl && st.status_text) textEl.textContent = st.status_text;
+
+        const active = st.phase === 'checking' || st.phase === 'downloading';
+        updateRunning = active;
+        if (btnEl) {
+            btnEl.textContent = active ? '⏹ Отменить обнову' : '⚡ Обновить игру';
+        }
+        return active;
+    };
+
+    const pollUpdateStatus = async () => {
+        try {
+            const st = await window.apiGet('/api/update/status');
+            const active = applyUpdateStatusUI(st);
+            if (!active) {
+                clearInterval(updatePollTimer);
+                updatePollTimer = null;
+                if (st.phase === 'done') {
+                    window.showToast(st.status_text || 'Игра обновлена!');
+                } else if (st.phase === 'error') {
+                    window.showToast(st.status_text || 'Ошибка обновления', true);
+                } else if (st.phase === 'cancelled') {
+                    window.showToast('Обновление отменено');
+                }
+            }
+        } catch {
+            clearInterval(updatePollTimer);
+            updatePollTimer = null;
+            updateRunning = false;
+        }
+    };
+
+    document.getElementById('checkUpdateBtn')?.addEventListener('click', async () => {
+        if (updateRunning) {
+            await window.apiPost('/api/update/cancel', {});
+            return;
+        }
+        try {
+            const res = await window.apiPost('/api/update/start', {});
+            if (res && res.ok) {
+                updateRunning = true;
+                if (updatePollTimer) clearInterval(updatePollTimer);
+                await pollUpdateStatus();
+                updatePollTimer = setInterval(pollUpdateStatus, 350);
+            } else {
+                window.showToast(res?.error || 'Не удалось запустить обновление', true);
+            }
+        } catch {
+            window.showToast('Ошибка запуска обновления', true);
+        }
+    });
+
     // Escape закрывает попапы/модалки/панель
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
