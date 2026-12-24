@@ -86,7 +86,7 @@ window.applyThemeVisuals = function (forceRefresh = false) {
     const q = `?t=${themeVersion}`;
     const winEl = document.querySelector('.arz-window');
     if (winEl) {
-        winEl.style.backgroundImage = `linear-gradient(250deg, rgba(18, 20, 28, 0.35) 0%, rgba(28, 30, 38, 0.94) 62%), url('/api/theme/bg${q}')`;
+        winEl.style.backgroundImage = `linear-gradient(240deg, rgba(8, 9, 13, 0.74) 0%, rgba(8, 9, 13, 0.96) 65%), url('/api/theme/bg${q}')`;
         winEl.classList.toggle('char-disabled', !!cfg.hide_character);
     }
 

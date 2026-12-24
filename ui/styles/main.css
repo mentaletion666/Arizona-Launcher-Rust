@@ -1,18 +1,18 @@
 :root {
-    --global-main: #0B0D13;
-    --global-accent: #4ade80;
-    --global-accent-hover: #22c55e;
-    --global-action: #07090D;
+    --global-main: #08090D;
+    --global-accent: #FF2E54;
+    --global-accent-hover: #FF4769;
+    --global-action: #050609;
     --global-text-color: #F8FAFC;
-    --global-text-secondary: #94A3B8;
-    --global-icons-color: #FBBF24;
-    --green: #4ade80;
+    --global-text-secondary: #8B93A7;
+    --global-icons-color: #FF2E54;
+    --green: #FF2E54;
     --text-main: #F8FAFC;
-    --text-muted: #94A3B8;
-    --bg-card: rgba(15, 18, 28, 0.78);
-    --bg-card-hover: rgba(24, 29, 44, 0.90);
-    --border: rgba(255, 255, 255, 0.08);
-    --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    --text-muted: #8B93A7;
+    --bg-card: rgba(14, 16, 23, 0.88);
+    --bg-card-hover: rgba(22, 25, 36, 0.96);
+    --border: rgba(255, 255, 255, 0.06);
+    --glass-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
 }
 
 * {
@@ -1067,14 +1067,88 @@ body {
 }
 
 .arz-play-btn {
-    background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%) !important;
-    box-shadow: 0 8px 26px rgba(34, 197, 94, 0.34);
+    background: linear-gradient(135deg, #FF2E54 0%, #E11D48 100%) !important;
+    box-shadow: 0 8px 28px rgba(255, 46, 84, 0.38);
+    border-radius: 12px !important;
+    letter-spacing: 1px;
     transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
 .arz-play-btn:hover {
     transform: translateY(-1px);
-    box-shadow: 0 12px 32px rgba(34, 197, 94, 0.48);
+    box-shadow: 0 12px 36px rgba(255, 46, 84, 0.56);
+}
+
+/* Глубокий OLED-тёмный редизайн панелей, карточек и футера */
+.arz-footer {
+    background: rgba(10, 12, 18, 0.92) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7) !important;
+}
+
+.footer-bar-fill {
+    background: linear-gradient(90deg, #FF2E54 0%, #FF6B4A 100%) !important;
+    box-shadow: 0 0 12px rgba(255, 46, 84, 0.5);
+}
+
+.top-nav-item.active {
+    color: #fff !important;
+    border-bottom-color: #FF2E54 !important;
+    text-shadow: 0 0 14px rgba(255, 46, 84, 0.45);
+}
+
+.chip-btn {
+    background: rgba(14, 16, 23, 0.85) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    border-radius: 10px !important;
+    transition: all 0.16s ease !important;
+}
+
+.chip-btn:hover {
+    background: rgba(26, 29, 42, 0.95) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.chip-btn.active {
+    background: linear-gradient(135deg, #FF2E54 0%, #E11D48 100%) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+    box-shadow: 0 4px 16px rgba(255, 46, 84, 0.35) !important;
+}
+
+.server-card {
+    background: rgba(13, 15, 22, 0.90) !important;
+    border: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border-radius: 14px !important;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.server-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 46, 84, 0.38) !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55) !important;
+}
+
+.server-card.selected {
+    background: linear-gradient(160deg, rgba(255, 46, 84, 0.14) 0%, rgba(13, 15, 22, 0.96) 65%) !important;
+    border-color: rgba(255, 46, 84, 0.65) !important;
+    box-shadow: 0 0 24px rgba(255, 46, 84, 0.18) !important;
+}
+
+.srv-bar-fill {
+    background: linear-gradient(90deg, #FF2E54 0%, #FF6B4A 100%) !important;
+}
+
+.srv-num {
+    color: #FF4D6D !important;
+}
+
+.search-box input,
+.nick-input-wrap {
+    background: rgba(12, 14, 20, 0.88) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 10px !important;
 }
 
 .modal-card-wide {
