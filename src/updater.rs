@@ -174,6 +174,7 @@ struct ManifestFile {
     rel_path: String,
     size: u64,
     hash: String,
+    only_if_missing: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -224,7 +225,7 @@ fn flatten_manifest(node: &serde_json::Value, prefix: &str, out: &mut Vec<Manife
         };
         if kind == "dir" {
             flatten_manifest(item, &rel, out);
-        } else if kind == "file" {
+        } else if kind == "file" || kind == "check" || kind == "res" {
             let size = item.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
             let hash = item
                 .get("hash")
@@ -236,6 +237,7 @@ fn flatten_manifest(node: &serde_json::Value, prefix: &str, out: &mut Vec<Manife
                     rel_path: rel,
                     size,
                     hash,
+                    only_if_missing: kind == "res",
                 });
             }
         }
@@ -637,25 +639,29 @@ fn run_check_phase(
         let local_exists = local_path.is_file();
 
         if let Ok(meta) = fs::metadata(&local_path) {
-            if meta.is_file() && meta.len() == mf.size {
-                let mtime = file_mtime_secs(&local_path);
-                if let Some(entry) = cache.get(&mf.rel_path) {
-                    if entry.size == mf.size && entry.mtime == mtime && entry.md5 == mf.hash {
-                        is_up_to_date = true;
-                    }
-                }
-                if !is_up_to_date {
-                    if let Ok(local_md5) = compute_file_md5(&local_path) {
-                        cache.insert(
-                            mf.rel_path.clone(),
-                            HashCacheEntry {
-                                size: mf.size,
-                                mtime,
-                                md5: local_md5.clone(),
-                            },
-                        );
-                        if local_md5 == mf.hash {
+            if meta.is_file() {
+                if mf.only_if_missing {
+                    is_up_to_date = true;
+                } else if meta.len() == mf.size {
+                    let mtime = file_mtime_secs(&local_path);
+                    if let Some(entry) = cache.get(&mf.rel_path) {
+                        if entry.size == mf.size && entry.mtime == mtime && entry.md5 == mf.hash {
                             is_up_to_date = true;
+                        }
+                    }
+                    if !is_up_to_date {
+                        if let Ok(local_md5) = compute_file_md5(&local_path) {
+                            cache.insert(
+                                mf.rel_path.clone(),
+                                HashCacheEntry {
+                                    size: mf.size,
+                                    mtime,
+                                    md5: local_md5.clone(),
+                                },
+                            );
+                            if local_md5 == mf.hash {
+                                is_up_to_date = true;
+                            }
                         }
                     }
                 }
