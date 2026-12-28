@@ -1,12 +1,13 @@
 [package]
 name = "arizona-custom-launcher"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2021"
 authors = ["AI & User"]
 description = "Custom modular Rust launcher for Arizona RP (Native Window + System Tray)"
 
 [dependencies]
 tiny_http = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "http2"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 wry = "0.47"

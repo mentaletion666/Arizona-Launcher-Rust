@@ -1,14 +1,14 @@
-use crate::servers::CREATE_NO_WINDOW;
+use reqwest::blocking::Client;
+use reqwest::header::{ACCEPT_RANGES, RANGE};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::fs::{self, File};
-use std::io::Read;
-use std::os::windows::process::CommandExt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 const MANIFEST_RELEASE_URL: &str = "https://pc.az-ins.com/release/game.json";
 const BASE_RELEASE_URL: &str = "https://pc.az-ins.com/release/game/";
@@ -273,7 +273,20 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+fn build_http_client() -> Result<Client, String> {
+    Client::builder()
+        .user_agent("Arizona PC/0.0.144")
+        .connect_timeout(Duration::from_secs(15))
+        .pool_max_idle_per_host(16)
+        .pool_idle_timeout(Duration::from_secs(60))
+        .tcp_nodelay(true)
+        .tcp_keepalive(Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("Не удалось создать HTTP-клиент: {}", e))
+}
+
 fn fetch_manifest(test_branch: bool) -> Result<(Vec<ManifestFile>, &'static str), String> {
+    let client = build_http_client()?;
     let candidates: &[(&str, &str)] = if test_branch {
         &[
             (MANIFEST_TEST_URL, BASE_TEST_URL),
@@ -284,26 +297,20 @@ fn fetch_manifest(test_branch: bool) -> Result<(Vec<ManifestFile>, &'static str)
     };
 
     for (manifest_url, base_url) in candidates {
-        let output = Command::new("curl.exe")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args([
-                "-s",
-                "-L",
-                "--max-time",
-                "20",
-                "-A",
-                "Arizona PC/0.0.144",
-                manifest_url,
-            ])
-            .output()
-            .map_err(|e| format!("Не удалось запустить curl.exe: {}", e))?;
-
-        if output.status.success() && !output.stdout.is_empty() {
-            if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
-                let mut files = Vec::new();
-                flatten_manifest(&json, "", &mut files);
-                if !files.is_empty() {
-                    return Ok((files, base_url));
+        let resp = client
+            .get(*manifest_url)
+            .timeout(Duration::from_secs(20))
+            .send();
+        if let Ok(r) = resp {
+            if r.status().is_success() {
+                if let Ok(bytes) = r.bytes() {
+                    if let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                        let mut files = Vec::new();
+                        flatten_manifest(&json, "", &mut files);
+                        if !files.is_empty() {
+                            return Ok((files, base_url));
+                        }
+                    }
                 }
             }
         }
@@ -312,43 +319,224 @@ fn fetch_manifest(test_branch: bool) -> Result<(Vec<ManifestFile>, &'static str)
     Err("Не удалось загрузить манифест обновлений Arizona Games".to_string())
 }
 
-fn download_file_resumable(url: &str, part_path: &Path) -> Result<(), String> {
+fn format_speed(bytes_per_sec: f64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    if bytes_per_sec >= MB {
+        format!("{:.2} МБ/с", bytes_per_sec / MB)
+    } else if bytes_per_sec >= KB {
+        format!("{:.0} КБ/с", bytes_per_sec / KB)
+    } else {
+        format!("{:.0} Б/с", bytes_per_sec)
+    }
+}
+
+fn supports_byte_ranges(client: &Client, url: &str) -> bool {
+    if let Ok(resp) = client.head(url).timeout(Duration::from_secs(10)).send() {
+        if let Some(val) = resp.headers().get(ACCEPT_RANGES) {
+            if let Ok(s) = val.to_str() {
+                if s.eq_ignore_ascii_case("bytes") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn download_file_single(
+    client: &Client,
+    url: &str,
+    part_path: &Path,
+    cancel: &Arc<AtomicBool>,
+    dl_bytes: &Arc<AtomicU64>,
+    attempt_bytes: &Arc<AtomicU64>,
+) -> Result<(), String> {
     if let Some(parent) = part_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let out = Command::new("curl.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .args([
-            "-s",
-            "-S",
-            "-L",
-            "-f",
-            "-C",
-            "-",
-            "--retry",
-            "2",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "600",
-            "-A",
-            "Arizona PC/0.0.144",
-            "-o",
-            &part_path.to_string_lossy(),
-            url,
-        ])
-        .output()
-        .map_err(|e| format!("curl error: {}", e))?;
 
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("HTTP ошибка загрузки (код {:?})", out.status.code())
-        } else {
-            stderr
-        });
+    let mut resp = client
+        .get(url)
+        .send()
+        .map_err(|e| format!("HTTP ошибка: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("HTTP ошибка загрузки (код {})", resp.status()));
+    }
+
+    let mut file = File::create(part_path).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("cancelled".to_string());
+        }
+        let n = resp.read(&mut buf).map_err(|e| format!("Ошибка чтения: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        dl_bytes.fetch_add(n as u64, Ordering::Relaxed);
+        attempt_bytes.fetch_add(n as u64, Ordering::Relaxed);
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn download_file_multipart(
+    client: &Client,
+    url: &str,
+    part_path: &Path,
+    total_size: u64,
+    parts: usize,
+    cancel: &Arc<AtomicBool>,
+    dl_bytes: &Arc<AtomicU64>,
+    attempt_bytes: &Arc<AtomicU64>,
+) -> Result<(), String> {
+    if let Some(parent) = part_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+
+    {
+        let f = File::create(part_path).map_err(|e| e.to_string())?;
+        f.set_len(total_size).map_err(|e| e.to_string())?;
+    }
+
+    let chunk_size = (total_size + parts as u64 - 1) / parts as u64;
+    let first_err: Mutex<Option<String>> = Mutex::new(None);
+
+    std::thread::scope(|s| {
+        for i in 0..parts {
+            let start = i as u64 * chunk_size;
+            if start >= total_size {
+                break;
+            }
+            let end = ((i as u64 + 1) * chunk_size - 1).min(total_size - 1);
+            let client = client.clone();
+            let err_ref = &first_err;
+
+            s.spawn(move || {
+                let mut range_ok = false;
+                let mut last_e = String::new();
+                for _ in 0..3 {
+                    if cancel.load(Ordering::SeqCst) || err_ref.lock().unwrap().is_some() {
+                        return;
+                    }
+                    let range_hdr = format!("bytes={}-{}", start, end);
+                    let resp_res = client.get(url).header(RANGE, range_hdr).send();
+                    match resp_res {
+                        Ok(mut resp) if resp.status() == StatusCode::PARTIAL_CONTENT => {
+                            let file_res = OpenOptions::new().write(true).open(part_path);
+                            let mut file = match file_res {
+                                Ok(f) => f,
+                                Err(e) => {
+                                    last_e = e.to_string();
+                                    continue;
+                                }
+                            };
+                            if let Err(e) = file.seek(SeekFrom::Start(start)) {
+                                last_e = e.to_string();
+                                continue;
+                            }
+                            let mut buf = vec![0u8; 64 * 1024];
+                            let mut written = 0u64;
+                            let expected = end - start + 1;
+                            let mut read_err = None;
+                            loop {
+                                if cancel.load(Ordering::SeqCst) || err_ref.lock().unwrap().is_some() {
+                                    return;
+                                }
+                                match resp.read(&mut buf) {
+                                    Ok(0) => break,
+                                    Ok(n) => {
+                                        if let Err(e) = file.write_all(&buf[..n]) {
+                                            read_err = Some(e.to_string());
+                                            break;
+                                        }
+                                        written += n as u64;
+                                        dl_bytes.fetch_add(n as u64, Ordering::Relaxed);
+                                        attempt_bytes.fetch_add(n as u64, Ordering::Relaxed);
+                                    }
+                                    Err(e) => {
+                                        read_err = Some(format!("Ошибка чтения чанка: {}", e));
+                                        break;
+                                    }
+                                }
+                            }
+                            if let Some(e) = read_err {
+                                dl_bytes.fetch_sub(written, Ordering::Relaxed);
+                                attempt_bytes.fetch_sub(written, Ordering::Relaxed);
+                                last_e = e;
+                            } else if written == expected {
+                                range_ok = true;
+                                break;
+                            } else {
+                                dl_bytes.fetch_sub(written, Ordering::Relaxed);
+                                attempt_bytes.fetch_sub(written, Ordering::Relaxed);
+                                last_e = format!("Неполный чанк ({} из {})", written, expected);
+                            }
+                        }
+                        Ok(resp) => {
+                            last_e = format!("Сервер вернул {} вместо 206", resp.status());
+                        }
+                        Err(e) => {
+                            last_e = format!("HTTP ошибка чанка: {}", e);
+                        }
+                    }
+                }
+                if !range_ok {
+                    let mut guard = err_ref.lock().unwrap();
+                    if guard.is_none() {
+                        *guard = Some(last_e);
+                    }
+                }
+            });
+        }
+    });
+
+    if cancel.load(Ordering::SeqCst) {
+        return Err("cancelled".to_string());
+    }
+    if let Some(e) = first_err.into_inner().unwrap() {
+        return Err(e);
     }
     Ok(())
+}
+
+fn download_file_fast(
+    client: &Client,
+    url: &str,
+    part_path: &Path,
+    expected_size: u64,
+    range_supported: bool,
+    cancel: &Arc<AtomicBool>,
+    dl_bytes: &Arc<AtomicU64>,
+    attempt_bytes: &Arc<AtomicU64>,
+) -> Result<(), String> {
+    const MULTIPART_THRESHOLD: u64 = 4 * 1024 * 1024; // 4 MB
+    if range_supported && expected_size >= MULTIPART_THRESHOLD {
+        let parts = if expected_size >= 32 * 1024 * 1024 { 8 } else { 4 };
+        if download_file_multipart(
+            client,
+            url,
+            part_path,
+            expected_size,
+            parts,
+            cancel,
+            dl_bytes,
+            attempt_bytes,
+        )
+        .is_ok()
+        {
+            return Ok(());
+        }
+        // Rollback partial bytes before falling back to single-stream
+        let prev = attempt_bytes.swap(0, Ordering::Relaxed);
+        dl_bytes.fetch_sub(prev, Ordering::Relaxed);
+        let _ = fs::remove_file(part_path);
+    }
+
+    download_file_single(client, url, part_path, cancel, dl_bytes, attempt_bytes)
 }
 
 fn run_check_phase(
@@ -559,17 +747,90 @@ fn run_download_phase(
         );
     }
 
+    let client = build_http_client()?;
+    let range_supported = to_download
+        .iter()
+        .find(|mf| mf.size >= 4 * 1024 * 1024)
+        .map(|mf| {
+            let probe_url = format!("{}{}", base_url, encode_url_path(&mf.rel_path));
+            supports_byte_ranges(&client, &probe_url)
+        })
+        .unwrap_or(false);
+
     let cache = load_hash_cache(&game_dir);
     let queue = Arc::new(Mutex::new(VecDeque::from(to_download)));
     let cache_shared = Arc::new(Mutex::new(cache));
     let downloaded_files = Arc::new(AtomicUsize::new(0));
     let downloaded_bytes = Arc::new(AtomicU64::new(0));
     let first_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let progress_done = Arc::new(AtomicBool::new(false));
 
-    let workers = 4usize.min(total_changed.max(1));
+    // Real-time progress & speed reporter thread
+    let reporter_handle = {
+        let st_ref = Arc::clone(status);
+        let dl_files = Arc::clone(&downloaded_files);
+        let dl_bytes = Arc::clone(&downloaded_bytes);
+        let done_flag = Arc::clone(&progress_done);
+        let cancel_ref = Arc::clone(cancel);
+        std::thread::spawn(move || {
+            let mut last_time = Instant::now();
+            let mut last_bytes = 0u64;
+            let mut smooth_speed = 0.0f64;
+
+            while !done_flag.load(Ordering::Relaxed) && !cancel_ref.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(200));
+                if done_flag.load(Ordering::Relaxed) || cancel_ref.load(Ordering::Relaxed) {
+                    break;
+                }
+                let now = Instant::now();
+                let dt = now.duration_since(last_time).as_secs_f64();
+                let cur_bytes = dl_bytes.load(Ordering::Relaxed);
+                let cur_files = dl_files.load(Ordering::Relaxed);
+
+                if dt >= 0.15 {
+                    let delta = cur_bytes.saturating_sub(last_bytes) as f64;
+                    let inst_speed = delta / dt;
+                    smooth_speed = if smooth_speed == 0.0 {
+                        inst_speed
+                    } else {
+                        smooth_speed * 0.6 + inst_speed * 0.4
+                    };
+                    last_time = now;
+                    last_bytes = cur_bytes;
+                }
+
+                let pct = if total_download_bytes > 0 {
+                    (cur_bytes as f64 / total_download_bytes as f64 * 100.0).min(100.0) as f32
+                } else {
+                    (cur_files as f32 / total_changed.max(1) as f32 * 100.0).min(100.0)
+                };
+
+                let mut st = st_ref.lock().unwrap();
+                if st.phase != "downloading" {
+                    break;
+                }
+                st.downloaded_files = cur_files;
+                st.downloaded_bytes = cur_bytes;
+                st.percent = pct;
+                let cur_file = st.current_file.clone();
+                st.status_text = format!(
+                    "Обновление: {}/{} ({} / {}, {}) — {}",
+                    cur_files,
+                    total_changed,
+                    format_bytes(cur_bytes),
+                    format_bytes(total_download_bytes),
+                    format_speed(smooth_speed),
+                    cur_file
+                );
+            }
+        })
+    };
+
+    let workers = 8usize.min(total_changed.max(1));
     let mut handles = Vec::with_capacity(workers);
 
     for _ in 0..workers {
+        let client_w = client.clone();
         let q = Arc::clone(&queue);
         let st_ref = Arc::clone(status);
         let cancel_ref = Arc::clone(cancel);
@@ -600,14 +861,23 @@ fn run_download_phase(
 
             let mut ok = false;
             let mut last_err = String::new();
-            for attempt in 0..2 {
+            for attempt in 0..3 {
                 if cancel_ref.load(Ordering::SeqCst) {
                     return;
                 }
-                if attempt == 1 {
-                    let _ = fs::remove_file(&part_path);
-                }
-                match download_file_resumable(&url, &part_path) {
+                let _ = fs::remove_file(&part_path);
+                let attempt_bytes = Arc::new(AtomicU64::new(0));
+                let use_range = range_supported && attempt == 0;
+                match download_file_fast(
+                    &client_w,
+                    &url,
+                    &part_path,
+                    mf.size,
+                    use_range,
+                    &cancel_ref,
+                    &dl_bytes,
+                    &attempt_bytes,
+                ) {
                     Ok(()) => {
                         let md5_ok = compute_file_md5(&part_path)
                             .map(|h| h == mf.hash)
@@ -639,6 +909,9 @@ fn run_download_phase(
                         last_err = format!("{}: {}", mf.rel_path, e);
                     }
                 }
+                // Rollback bytes from failed attempt before retrying
+                let added = attempt_bytes.swap(0, Ordering::Relaxed);
+                dl_bytes.fetch_sub(added, Ordering::Relaxed);
             }
 
             if !ok {
@@ -649,32 +922,15 @@ fn run_download_phase(
                 break;
             }
 
-            let done_f = dl_files.fetch_add(1, Ordering::SeqCst) + 1;
-            let done_b = dl_bytes.fetch_add(mf.size, Ordering::SeqCst) + mf.size;
-            let pct = if total_download_bytes > 0 {
-                (done_b as f64 / total_download_bytes as f64 * 100.0).min(100.0) as f32
-            } else {
-                (done_f as f32 / total_changed.max(1) as f32 * 100.0).min(100.0)
-            };
-
-            let mut st = st_ref.lock().unwrap();
-            st.downloaded_files = done_f;
-            st.downloaded_bytes = done_b;
-            st.percent = pct;
-            st.status_text = format!(
-                "Обновление: {}/{} ({} / {}) — {}",
-                done_f,
-                total_changed,
-                format_bytes(done_b),
-                format_bytes(total_download_bytes),
-                mf.rel_path
-            );
+            dl_files.fetch_add(1, Ordering::SeqCst);
         }));
     }
 
     for h in handles {
         let _ = h.join();
     }
+    progress_done.store(true, Ordering::Relaxed);
+    let _ = reporter_handle.join();
 
     let final_cache = cache_shared.lock().unwrap().clone();
     save_hash_cache(&game_dir, &final_cache);
