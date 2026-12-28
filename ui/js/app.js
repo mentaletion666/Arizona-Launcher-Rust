@@ -577,14 +577,59 @@ function setupAppListeners() {
     document.getElementById('repairNormalBtn')?.addEventListener('click', () => runRepair(false));
     document.getElementById('repairDeepBtn')?.addEventListener('click', () => runRepair(true));
 
-    // Кнопка ИГРАТЬ
-    document.getElementById('playBtn')?.addEventListener('click', () => window.launchServer(null));
-
-    // Инкрементальное обновление игры с предпросмотром и выбором файлов
+    // Инкрементальное обновление игры + единая кнопка ИГРАТЬ / ОБНОВИТЬ (как в оригинальном лаунчере)
     let updatePollTimer = null;
     let updateRunning = false;
+    let updatePhase = 'idle';
+    let launchAfterUpdate = false;
+    let silentCheckMode = false;
     let pendingFilesData = [];
     let selectedFilePaths = new Set();
+
+    const syncPlayButtonUI = () => {
+        const playBtn = document.getElementById('playBtn');
+        if (!playBtn) return;
+        const span = playBtn.querySelector('span') || playBtn;
+        if (updatePhase === 'ready') {
+            span.textContent = 'ОБНОВИТЬ >';
+        } else if (updatePhase === 'checking') {
+            span.textContent = 'ПРОВЕРКА...';
+        } else if (updatePhase === 'downloading') {
+            span.textContent = 'ОТМЕНИТЬ';
+        } else {
+            span.textContent = 'ИГРАТЬ';
+        }
+    };
+
+    const startApplyAllAndLaunch = async () => {
+        launchAfterUpdate = true;
+        const res = await window.apiPost('/api/update/apply', { selected_files: null });
+        if (res && res.ok) {
+            updateRunning = true;
+            updatePhase = 'downloading';
+            syncPlayButtonUI();
+            if (updatePollTimer) clearInterval(updatePollTimer);
+            await pollUpdateStatus();
+            updatePollTimer = setInterval(pollUpdateStatus, 350);
+        } else {
+            launchAfterUpdate = false;
+            window.showToast(res?.error || 'Не удалось запустить загрузку', true);
+        }
+    };
+
+    // Единая кнопка ИГРАТЬ / ОБНОВИТЬ / ОТМЕНИТЬ
+    document.getElementById('playBtn')?.addEventListener('click', async () => {
+        if (updatePhase === 'ready') {
+            await startApplyAllAndLaunch();
+            return;
+        }
+        if (updatePhase === 'checking' || updatePhase === 'downloading') {
+            launchAfterUpdate = false;
+            await window.apiPost('/api/update/cancel', {});
+            return;
+        }
+        window.launchServer(null);
+    });
 
     const formatBytesJs = (b) => {
         if (b >= 1073741824) return `${(b / 1073741824).toFixed(2)} ГБ`;
@@ -712,16 +757,25 @@ function setupAppListeners() {
         const textEl = document.getElementById('footerStatusText');
         const btnEl = document.getElementById('checkUpdateBtn');
 
-        const pct = Math.max(0, Math.min(100, Math.round(st.percent ?? 100)));
+        updatePhase = st.phase || 'idle';
+        const isReady = updatePhase === 'ready';
+        const pct = isReady ? 0 : Math.max(0, Math.min(100, Math.round(st.percent ?? 100)));
         if (pctEl) pctEl.textContent = `${pct}%`;
         if (fillEl) fillEl.style.width = `${pct}%`;
-        if (textEl && st.status_text) textEl.textContent = st.status_text;
+        if (textEl) {
+            if (isReady) {
+                textEl.textContent = `Требуется обновить (${st.changed_files || 0} файлов, ${formatBytesJs(st.total_bytes || 0)})`;
+            } else if (st.status_text) {
+                textEl.textContent = st.status_text;
+            }
+        }
 
-        const active = st.phase === 'checking' || st.phase === 'downloading';
+        const active = updatePhase === 'checking' || updatePhase === 'downloading';
         updateRunning = active;
         if (btnEl) {
             btnEl.textContent = active ? '⏹ Отменить обнову' : '⚡ Обновить игру';
         }
+        syncPlayButtonUI();
         return active;
     };
 
@@ -733,12 +787,29 @@ function setupAppListeners() {
                 clearInterval(updatePollTimer);
                 updatePollTimer = null;
                 if (st.phase === 'ready') {
-                    openUpdatePreviewModal(st);
+                    if (!silentCheckMode) {
+                        openUpdatePreviewModal(st);
+                    }
+                    silentCheckMode = false;
                 } else if (st.phase === 'done') {
-                    window.showToast(st.status_text || 'Игра обновлена!');
+                    const shouldLaunch = launchAfterUpdate;
+                    launchAfterUpdate = false;
+                    silentCheckMode = false;
+                    if (shouldLaunch) {
+                        window.showToast('Обновление завершено! Запускаем игру...');
+                        window.launchServer(null);
+                    } else if (st.changed_files > 0) {
+                        window.showToast(st.status_text || 'Игра обновлена!');
+                    }
                 } else if (st.phase === 'error') {
-                    window.showToast(st.status_text || 'Ошибка обновления', true);
+                    launchAfterUpdate = false;
+                    if (!silentCheckMode) {
+                        window.showToast(st.status_text || 'Ошибка обновления', true);
+                    }
+                    silentCheckMode = false;
                 } else if (st.phase === 'cancelled') {
+                    launchAfterUpdate = false;
+                    silentCheckMode = false;
                     window.showToast('Обновление отменено');
                 }
             }
@@ -746,27 +817,41 @@ function setupAppListeners() {
             clearInterval(updatePollTimer);
             updatePollTimer = null;
             updateRunning = false;
+            launchAfterUpdate = false;
+            silentCheckMode = false;
         }
     };
 
-    document.getElementById('checkUpdateBtn')?.addEventListener('click', async () => {
-        if (updateRunning) {
-            await window.apiPost('/api/update/cancel', {});
-            return;
-        }
+    const startGameUpdateCheck = async (silent = false) => {
+        if (updateRunning) return;
+        silentCheckMode = silent;
         try {
             const res = await window.apiPost('/api/update/check', {});
             if (res && res.ok) {
                 updateRunning = true;
+                updatePhase = 'checking';
+                syncPlayButtonUI();
                 if (updatePollTimer) clearInterval(updatePollTimer);
                 await pollUpdateStatus();
                 updatePollTimer = setInterval(pollUpdateStatus, 350);
-            } else {
+            } else if (!silent) {
                 window.showToast(res?.error || 'Не удалось запустить проверку', true);
             }
         } catch {
-            window.showToast('Ошибка проверки обновлений', true);
+            if (!silent) {
+                window.showToast('Ошибка проверки обновлений', true);
+            }
         }
+    };
+    window.checkGameUpdateSilent = () => startGameUpdateCheck(true);
+
+    document.getElementById('checkUpdateBtn')?.addEventListener('click', async () => {
+        if (updateRunning) {
+            launchAfterUpdate = false;
+            await window.apiPost('/api/update/cancel', {});
+            return;
+        }
+        await startGameUpdateCheck(false);
     });
 
     // Самообновление лаунчера с GitHub Releases
@@ -857,6 +942,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (window.checkLauncherUpdateSilent) {
         window.checkLauncherUpdateSilent(false);
+    }
+    if (window.checkGameUpdateSilent) {
+        window.checkGameUpdateSilent();
     }
     if (window.pingVisibleServers) {
         window.pingVisibleServers(true);

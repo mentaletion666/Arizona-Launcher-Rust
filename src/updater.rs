@@ -280,9 +280,20 @@ fn build_http_client() -> Result<Client, String> {
         .pool_max_idle_per_host(16)
         .pool_idle_timeout(Duration::from_secs(60))
         .tcp_nodelay(true)
-        .tcp_keepalive(Duration::from_secs(30))
+        .tcp_keepalive(Duration::from_secs(20))
         .build()
         .map_err(|e| format!("Не удалось создать HTTP-клиент: {}", e))
+}
+
+fn sleep_with_cancel(secs: u64, cancel: &Arc<AtomicBool>) -> bool {
+    let steps = secs * 5;
+    for _ in 0..steps {
+        if cancel.load(Ordering::SeqCst) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    !cancel.load(Ordering::SeqCst)
 }
 
 fn fetch_manifest(test_branch: bool) -> Result<(Vec<ManifestFile>, &'static str), String> {
@@ -348,6 +359,7 @@ fn download_file_single(
     client: &Client,
     url: &str,
     part_path: &Path,
+    range_supported: bool,
     cancel: &Arc<AtomicBool>,
     dl_bytes: &Arc<AtomicU64>,
     attempt_bytes: &Arc<AtomicU64>,
@@ -356,16 +368,37 @@ fn download_file_single(
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
 
-    let mut resp = client
-        .get(url)
-        .send()
-        .map_err(|e| format!("HTTP ошибка: {}", e))?;
+    let mut existing = if range_supported {
+        fs::metadata(part_path).map(|m| m.len()).unwrap_or(0)
+    } else {
+        0
+    };
 
-    if !resp.status().is_success() {
-        return Err(format!("HTTP ошибка загрузки (код {})", resp.status()));
+    let mut req = client.get(url);
+    if existing > 0 {
+        req = req.header(RANGE, format!("bytes={}-", existing));
     }
 
-    let mut file = File::create(part_path).map_err(|e| e.to_string())?;
+    let mut resp = req.send().map_err(|e| format!("HTTP ошибка: {}", e))?;
+
+    let mut file = if existing > 0 && resp.status() == StatusCode::PARTIAL_CONTENT {
+        OpenOptions::new()
+            .append(true)
+            .open(part_path)
+            .map_err(|e| e.to_string())?
+    } else {
+        if !resp.status().is_success() {
+            return Err(format!("HTTP ошибка загрузки (код {})", resp.status()));
+        }
+        if existing > 0 {
+            let prev = attempt_bytes.swap(0, Ordering::Relaxed);
+            dl_bytes.fetch_sub(prev, Ordering::Relaxed);
+            existing = 0;
+        }
+        File::create(part_path).map_err(|e| e.to_string())?
+    };
+
+    let _ = existing;
     let mut buf = vec![0u8; 64 * 1024];
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -418,11 +451,25 @@ fn download_file_multipart(
             s.spawn(move || {
                 let mut range_ok = false;
                 let mut last_e = String::new();
-                for _ in 0..3 {
+                let expected = end - start + 1;
+                let mut written = 0u64;
+                let backoffs = [1u64, 2, 4, 6, 8, 10];
+
+                for retry_idx in 0..backoffs.len() {
                     if cancel.load(Ordering::SeqCst) || err_ref.lock().unwrap().is_some() {
                         return;
                     }
-                    let range_hdr = format!("bytes={}-{}", start, end);
+                    if retry_idx > 0 {
+                        if !sleep_with_cancel(backoffs[retry_idx - 1], cancel) {
+                            return;
+                        }
+                    }
+                    let cur_start = start + written;
+                    if cur_start > end {
+                        range_ok = true;
+                        break;
+                    }
+                    let range_hdr = format!("bytes={}-{}", cur_start, end);
                     let resp_res = client.get(url).header(RANGE, range_hdr).send();
                     match resp_res {
                         Ok(mut resp) if resp.status() == StatusCode::PARTIAL_CONTENT => {
@@ -434,13 +481,11 @@ fn download_file_multipart(
                                     continue;
                                 }
                             };
-                            if let Err(e) = file.seek(SeekFrom::Start(start)) {
+                            if let Err(e) = file.seek(SeekFrom::Start(cur_start)) {
                                 last_e = e.to_string();
                                 continue;
                             }
                             let mut buf = vec![0u8; 64 * 1024];
-                            let mut written = 0u64;
-                            let expected = end - start + 1;
                             let mut read_err = None;
                             loop {
                                 if cancel.load(Ordering::SeqCst) || err_ref.lock().unwrap().is_some() {
@@ -464,15 +509,11 @@ fn download_file_multipart(
                                 }
                             }
                             if let Some(e) = read_err {
-                                dl_bytes.fetch_sub(written, Ordering::Relaxed);
-                                attempt_bytes.fetch_sub(written, Ordering::Relaxed);
                                 last_e = e;
                             } else if written == expected {
                                 range_ok = true;
                                 break;
                             } else {
-                                dl_bytes.fetch_sub(written, Ordering::Relaxed);
-                                attempt_bytes.fetch_sub(written, Ordering::Relaxed);
                                 last_e = format!("Неполный чанк ({} из {})", written, expected);
                             }
                         }
@@ -536,7 +577,15 @@ fn download_file_fast(
         let _ = fs::remove_file(part_path);
     }
 
-    download_file_single(client, url, part_path, cancel, dl_bytes, attempt_bytes)
+    download_file_single(
+        client,
+        url,
+        part_path,
+        range_supported,
+        cancel,
+        dl_bytes,
+        attempt_bytes,
+    )
 }
 
 fn run_check_phase(
@@ -861,12 +910,18 @@ fn run_download_phase(
 
             let mut ok = false;
             let mut last_err = String::new();
-            for attempt in 0..3 {
+            let attempt_bytes = Arc::new(AtomicU64::new(0));
+            let retry_delays = [0u64, 2, 4, 6, 8, 10];
+            for (attempt, &delay_secs) in retry_delays.iter().enumerate() {
                 if cancel_ref.load(Ordering::SeqCst) {
                     return;
                 }
-                let _ = fs::remove_file(&part_path);
-                let attempt_bytes = Arc::new(AtomicU64::new(0));
+                if delay_secs > 0 && !sleep_with_cancel(delay_secs, &cancel_ref) {
+                    return;
+                }
+                if attempt == 0 {
+                    let _ = fs::remove_file(&part_path);
+                }
                 let use_range = range_supported && attempt == 0;
                 match download_file_fast(
                     &client_w,
@@ -903,15 +958,15 @@ fn run_download_phase(
                             }
                         } else {
                             last_err = format!("Не совпал MD5 файла {}", mf.rel_path);
+                            let _ = fs::remove_file(&part_path);
+                            let added = attempt_bytes.swap(0, Ordering::Relaxed);
+                            dl_bytes.fetch_sub(added, Ordering::Relaxed);
                         }
                     }
                     Err(e) => {
                         last_err = format!("{}: {}", mf.rel_path, e);
                     }
                 }
-                // Rollback bytes from failed attempt before retrying
-                let added = attempt_bytes.swap(0, Ordering::Relaxed);
-                dl_bytes.fetch_sub(added, Ordering::Relaxed);
             }
 
             if !ok {
